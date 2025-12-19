@@ -1,0 +1,35 @@
+{
+  "tarama_tarihi": "2025-12-19 14:30",
+  "hisseler": [
+    {
+      "hisse": "ASELS",
+      "teknik": "50 GHO uzeri, RSI(14) 60 uzeri",
+      "hedef_fiyat": 120,
+      "risk": "ORTA"
+    },
+    {
+      "hisse": "THYAO",
+      "teknik": "MACD pozitif kesisim, hacim artisi",
+      "hedef_fiyat": 350,
+      "risk": "ORTA-YUKSEK"
+    },
+    {
+      "hisse": "GARAN",
+      "teknik": "Destek bolgesinden donus, trend ust band hedef",
+      "hedef_fiyat": 80,
+      "risk": "ORTA"
+    },
+    {
+      "hisse": "TUPRS",
+      "teknik": "Yukselen kanal icinde, kirilim denemesi",
+      "hedef_fiyat": 1500,
+      "risk": "YUKSEK"
+    },
+    {
+      "hisse": "SISE",
+      "teknik": "Dusuk hacimli geri cekilme sonrasi pullback",
+      "hedef_fiyat": 75,
+      "risk": "DUSUK"
+    }
+  ]
+}

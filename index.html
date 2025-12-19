@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <title>Terminal Tarama</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style>
+    :root {
+      --bg: #050505;
+      --bg-terminal: #0a0a0a;
+      --fg: #d4d4d4;
+      --red: #ff4b4b;
+      --yellow: #c0c0c0;
+      --accent: #7fd4ff;
+      --muted: #8a8a8a;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: radial-gradient(circle at 0 0, #202020 0, #101010 45%, #000000 100%);
+      color: var(--fg);
+      font-family: "Ubuntu Mono", "Fira Code", "Fira Mono", monospace;
+      font-size: 14px;
+      line-height: 1.4;
+    }
+
+    body {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+    }
+
+    #terminal {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100vh;
+      padding: 10px 16px;
+      background: var(--bg-terminal);
+      color: var(--fg);
+      overflow: hidden;
+      border: 1px solid #1b2332;
+      box-shadow: 0 0 40px rgba(0, 0, 0, 0.95);
+    }
+
+    .status-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      padding-bottom: 4px;
+      margin-bottom: 6px;
+      border-bottom: 1px solid #202631;
+      white-space: nowrap;
+      gap: 8px;
+    }
+
+    .status-label {
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .status-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      opacity: 0.9;
+    }
+
+    .status-warning {
+      color: var(--red);
+      font-weight: 600;
+    }
+
+    @media (max-width: 800px) {
+      .status-bar {
+        flex-direction: column;
+        align-items: flex-start;
+        white-space: normal;
+      }
+    }
+
+    #output {
+      flex: 1;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      padding-right: 4px;
+      font-size: 13px;
+      /* scrollbar gizle */
+      scrollbar-width: none;        /* Firefox */
+      -ms-overflow-style: none;     /* IE/Edge eski */
+    }
+
+    #output::-webkit-scrollbar {
+      display: none;                /* Chrome, Safari, yeni Edge */
+    }
+
+    .input-line {
+      display: flex;
+      align-items: center;
+      border-top: 1px solid #222;
+      padding-top: 4px;
+      margin-top: 4px;
+    }
+
+    .prompt {
+      color: var(--accent);
+      margin-right: 4px;
+      white-space: pre;
+    }
+
+    #command-input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--fg);
+      font: inherit;
+      caret-color: transparent;
+      position: relative;
+    }
+
+    #command-input::selection {
+      background: rgba(255, 255, 255, 0.2);
+    }
+
+    .input-wrapper {
+      position: relative;
+      flex: 1;
+    }
+
+    .fake-caret {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 7px;
+      background: var(--fg);
+      animation: blink 1s steps(2, start) infinite;
+      pointer-events: none;
+    }
+
+    .line {
+      margin-bottom: 2px;
+    }
+
+    .line.command {
+      color: #f0f0f0;
+      font-weight: 500;
+    }
+
+    .line.error {
+      color: var(--red);
+    }
+
+    .line.result {
+      color: #c0c0c0;
+    }
+
+    .line.scan {
+      color: #7fb6ff;
+    }
+
+    .line.progress {
+      color: var(--accent);
+    }
+
+    .line.header-art {
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.3;
+      white-space: pre;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+    }
+
+    @keyframes blink {
+      50% {
+        opacity: 0;
+      }
+    }
+
+    @media (max-width: 600px) {
+      #terminal {
+        padding: 8px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="terminal">
+    <div class="status-bar">
+      <span class="status-label">O/FINANCE-TERM</span>
+      <span class="status-meta">
+        node: tr-analytics-01 · env: PROD
+        <span class="status-warning">LOG AKTIF</span>
+      </span>
+    </div>
+
+    <div id="output"></div>
+
+    <div class="input-line">
+      <span class="prompt">ofinance@tr-analytics-01:~$ </span>
+      <div class="input-wrapper">
+        <input id="command-input" autocomplete="off" spellcheck="false" />
+        <span class="fake-caret"></span>
+      </div>
+    </div>
+  </div>
+
+  <script src="animation.js"></script>
+  <script>
+    const outputEl = document.getElementById("output");
+    const inputEl = document.getElementById("command-input");
+    const caretEl = document.querySelector(".fake-caret");
+    let scanning = false;
+    let bistTimer = null;
+    let adminStep = "idle";
+
+    function printLine(text = "", className = "") {
+      const line = document.createElement("div");
+      line.classList.add("line");
+      if (className) {
+        line.classList.add(className);
+      }
+      line.textContent = text;
+      outputEl.appendChild(line);
+      outputEl.scrollTop = outputEl.scrollHeight;
+    }
+
+    function printPersistentLine(text = "", className = "") {
+      const line = document.createElement("div");
+      line.classList.add("line");
+      if (className) {
+        line.classList.add(className);
+      }
+      line.textContent = text;
+      line.dataset.persistent = "true";
+      outputEl.appendChild(line);
+      outputEl.scrollTop = outputEl.scrollHeight;
+    }
+
+    function moveCaret() {
+      const value = inputEl.value;
+      const charWidth = 8;
+      const paddingLeft = 0;
+      const x = paddingLeft + value.length * charWidth;
+      caretEl.style.left = x + "px";
+    }
+
+    function showAsciiArt() {
+      const now = new Date();
+      const ts = now.toISOString().replace("T", " ").slice(0, 19);
+      const sessionId = Math.random().toString(36).slice(2, 10).toUpperCase();
+
+      printPersistentLine("O/FINANCE-TERM // SECURE ANALYSIS TERMINAL", "header-art");
+      printPersistentLine("OTURUM ID   : " + sessionId, "header-art");
+      printPersistentLine("BAGLANTI    : TLS 1.3  ·  PROD  ·  LOG AKTIF", "header-art");
+      printPersistentLine("ZAMAN DAMGASI: " + ts + " (UTC)", "header-art");
+      printPersistentLine("", "header-art");
+    }
+
+    function showInfo() {
+      printLine("O/Finance-Term · Kurumsal Tarama Terminali", "command");
+      printLine("Versiyon: 1.0.0 · Ortam: PROD-sim", "result");
+      printLine("", "result");
+      printLine("Bu arayuz, teknik tarama ve senaryo calismalarini kurumsal bir terminal ortaminda simule etmek icin tasarlanmistir.", "result");
+      printLine("Cikan hicbir sonuc dogrudan al-sat tavsiyesi degildir; nihai karar ve risk tamamen size aittir.", "result");
+      printLine("", "result");
+      printLine("Tum komutlar loglanir. Yetkisiz veya dikkatsiz kullanim ciddi finansal kayiplara yol acabilir.", "result");
+      printLine("", "result");
+      showHelp();
+    }
+
+    function showHelp() {
+      printLine("Kullanilabilir komutlar:", "command");
+      printLine("/clear       - aktif oturumu ekrandan temizler", "result");
+      printLine("/help        - bu komut listesini gosterir", "result");
+      printLine("s/tarama     - teknik tarama senaryosunu calistirir", "result");
+      printLine("s/bist       - BIST acilis/kapanis geri sayimi", "result");
+      printLine("s/openwall   - finance.openwall.com.tr'yi ayri sekmede acar", "result");
+      printLine("s/yonetim    - yonetim girisi (email/sifre)", "result");
+      printLine("ow/info      - sistem ve ortam bilgisi", "result");
+    }
+
+    function handleCommand(commandRaw) {
+      const command = commandRaw.trim();
+      if (!command) {
+        return;
+      }
+
+      printLine("ofinance@tr-analytics-01:~$ " + command, "command");
+      inputEl.value = "";
+      moveCaret();
+
+      if (adminStep === "email") {
+        handleAdminEmail(command);
+        return;
+      }
+
+      if (adminStep === "password") {
+        handleAdminPassword(command);
+        return;
+      }
+
+      const normalized = command.toLowerCase();
+
+      if (normalized === "/clear") {
+        clearOutput();
+      } else if (normalized === "/help") {
+        showHelp();
+      } else if (normalized === "s/tarama") {
+        if (scanning) {
+          printLine("Tarama zaten calisiyor, lutfen bekleyin...", "error");
+          return;
+        }
+        startScan();
+      } else if (normalized === "s/bist") {
+        startBistCountdown();
+      } else if (normalized === "s/openwall") {
+        openOpenwall();
+      } else if (normalized === "s/yonetim") {
+        startAdminFlow();
+      } else if (normalized === "ow/info") {
+        showInfo();
+      } else {
+        printLine("komut bulunamadi: " + command, "error");
+      }
+    }
+
+    function clearOutput() {
+      const nodes = outputEl.querySelectorAll(".line:not([data-persistent='true'])");
+      nodes.forEach((node) => node.remove());
+    }
+
+    function openOpenwall() {
+      printLine("finance.openwall.com.tr aciliyor...", "command");
+      try {
+        window.open("https://finance.openwall.com.tr", "_blank");
+      } catch (err) {
+        printLine("Tarayici penceresi acilamadi: " + err.message, "error");
+      }
+    }
+
+    function computeBistTarget() {
+      const now = new Date();
+      const day = now.getDay(); // 0 = Pazar, 1 = Pazartesi, ... 6 = Cumartesi
+
+      const openHour = 9;
+      const openMinute = 40;
+      const closeHour = 18;
+      const closeMinute = 5;
+
+      function cloneWithTime(base, h, m) {
+        const d = new Date(base);
+        d.setHours(h, m, 0, 0);
+        return d;
+      }
+
+      function nextWeekdayOpen(from) {
+        let d = new Date(from);
+        for (let i = 0; i < 7; i++) {
+          d.setDate(d.getDate() + 1);
+          const dow = d.getDay();
+          if (dow >= 1 && dow <= 5) {
+            d = cloneWithTime(d, openHour, openMinute);
+            return d;
+          }
+        }
+        return null;
+      }
+
+      const isWeekday = day >= 1 && day <= 5;
+      const openToday = cloneWithTime(now, openHour, openMinute);
+      const closeToday = cloneWithTime(now, closeHour, closeMinute);
+
+      if (isWeekday && now >= openToday && now < closeToday) {
+        // Borsa acik, kapanisa say
+        return { type: "close", targetDate: closeToday };
+      }
+
+      if (isWeekday && now < openToday) {
+        // Gun icinde ama daha acilmamis, acilisa say
+        return { type: "open", targetDate: openToday };
+      }
+
+      // Haftasonu veya kapanis sonrasi, bir sonraki is gunu acilisina say
+      const nextOpen = nextWeekdayOpen(now);
+      if (!nextOpen) {
+        return null;
+      }
+      return { type: "open", targetDate: nextOpen };
+    }
+
+    function startBistCountdown() {
+      if (bistTimer) {
+        clearInterval(bistTimer);
+        bistTimer = null;
+      }
+
+      const targetInfo = computeBistTarget();
+      if (!targetInfo) {
+        printLine("BIST zaman bilgisi hesaplarken hata olustu.", "error");
+        return;
+      }
+
+      const line = document.createElement("div");
+      line.classList.add("line", "progress");
+      outputEl.appendChild(line);
+      outputEl.scrollTop = outputEl.scrollHeight;
+
+      function update() {
+        const now = new Date();
+        const diffMs = targetInfo.targetDate - now;
+
+        if (diffMs <= 0) {
+          if (targetInfo.type === "open") {
+            line.textContent = "BIST acilis zamani geldi veya seans acildi.";
+          } else {
+            line.textContent = "BIST kapanis zamani geldi veya seans kapandi.";
+          }
+          clearInterval(bistTimer);
+          bistTimer = null;
+          return;
+        }
+
+        const totalSeconds = Math.floor(diffMs / 1000);
+        const hours = Math.floor(totalSeconds / 3600);
+        const minutes = Math.floor((totalSeconds % 3600) / 60);
+        const seconds = totalSeconds % 60;
+
+        const label = targetInfo.type === "open" ? "acilisa" : "kapanisa";
+        line.textContent =
+          "BIST " +
+          label +
+          " kalan sure: " +
+          String(hours).padStart(2, "0") +
+          ":" +
+          String(minutes).padStart(2, "0") +
+          ":" +
+          String(seconds).padStart(2, "0");
+      }
+
+      update();
+      bistTimer = setInterval(update, 1000);
+    }
+
+    function startAdminFlow() {
+      adminStep = "email";
+      printLine("Yonetim girisi icin email adresini giriniz:", "command");
+    }
+
+    function handleAdminEmail(input) {
+      const email = input.trim().toLowerCase();
+      const expected = "ialperercan0@gmail.com";
+      if (email === expected.toLowerCase()) {
+        adminStep = "password";
+        printLine("Email dogrulandi. Lutfen sifreyi giriniz:", "command");
+      } else {
+        printLine("Email hatali. Giris reddedildi.", "error");
+        adminStep = "idle";
+      }
+    }
+
+    function handleAdminPassword(input) {
+      const password = input.trim();
+      const expectedPassword = "s00PnWll";
+      if (password === expectedPassword) {
+        printLine("Giris basarili. Yonetim moduna hos geldiniz.", "result");
+        adminStep = "idle";
+      } else {
+        printLine("Sifre hatali. Giris reddedildi.", "error");
+        adminStep = "idle";
+      }
+    }
+
+    async function runScanAnimation() {
+      const tickMs = 10; // satirlarin yazilma hizi
+      let items =
+        (Array.isArray(window.animationStocks) &&
+          window.animationStocks.length &&
+          window.animationStocks.slice()) || [
+          { sembol: "AKBNK", ad: "Akbank T.A.S." },
+{ sembol: "ALARK", ad: "Alarko Holding A.S." },
+{ sembol: "ARCLK", ad: "Arcelik A.S." },
+{ sembol: "AYGAZ", ad: "Aygaz A.S." },
+{ sembol: "BRISA", ad: "Brisa Bridgestone Sabanci Lastik Sanayi ve Ticaret A.S." },
+{ sembol: "CCOLA", ad: "Coca-Cola Icecek A.S." },
+{ sembol: "DOHOL", ad: "Dogan Sirketler Grubu Holding A.S." },
+{ sembol: "ECILC", ad: "Eczacibasi Ilac Sanayi ve Ticaret A.S." },
+{ sembol: "EGEEN", ad: "Ege Endustri ve Ticaret A.S." },
+{ sembol: "ENJSA", ad: "Enerjisa Enerji A.S." },
+
+{ sembol: "EREGL", ad: "Eregli Demir ve Celik Fabrikalari T.A.S." },
+{ sembol: "FROTO", ad: "Ford Otomotiv Sanayi A.S." },
+{ sembol: "GUBRF", ad: "Gubre Fabrikalari T.A.S." },
+{ sembol: "HALKB", ad: "Turkiye Halk Bankasi A.S." },
+{ sembol: "HEKTS", ad: "Hektas Ticaret T.A.S." },
+{ sembol: "INDES", ad: "Indeks Bilgisayar Sistemleri Muhendislik Sanayi ve Ticaret A.S." },
+{ sembol: "IPEKE", ad: "Ipek Dogal Enerji Kaynaklari Arastirma ve Uretim A.S." },
+{ sembol: "ISDMR", ad: "Iskenderun Demir ve Celik A.S." },
+{ sembol: "KARSN", ad: "Karsan Otomotiv Sanayii ve Ticaret A.S." },
+{ sembol: "KCHOL", ad: "Koc Holding A.S." },
+
+{ sembol: "KONTR", ad: "Kontrolmatik Teknoloji Enerji ve Muhendislik A.S." },
+{ sembol: "KOZAA", ad: "Kozal Anadolu Metal Madencilik Isletmeleri A.S." },
+{ sembol: "KOZAL", ad: "Kozal Altin Isletmeleri A.S." },
+{ sembol: "LOGO", ad: "Logo Yazilim Sanayi ve Ticaret A.S." },
+{ sembol: "MAVI", ad: "Mavi Giyim Sanayi ve Ticaret A.S." },
+{ sembol: "MGROS", ad: "Migros Ticaret A.S." },
+{ sembol: "ODAS", ad: "Odas Elektrik Uretim Sanayi Ticaret A.S." },
+{ sembol: "OTKAR", ad: "Otokar Otomotiv ve Savunma Sanayi A.S." },
+{ sembol: "PETKM", ad: "Petkim Petrokimya Holding A.S." },
+{ sembol: "PGSUS", ad: "Pegasus Hava Tasimaciligi A.S." },
+
+{ sembol: "QUAGR", ad: "Qua Granite Hayal Yapi ve Urunleri Sanayi Ticaret A.S." },
+{ sembol: "SAHOL", ad: "Haci Omer Sabanci Holding A.S." },
+{ sembol: "SASA", ad: "Sasa Polyester Sanayi A.S." },
+{ sembol: "SELEC", ad: "Selcuk Ecza Deposu Ticaret ve Sanayi A.S." },
+{ sembol: "SMRTG", ad: "Smart Gunes Enerjisi Teknolojileri Arastirma Gelistirme Uretim Sanayi ve Ticaret A.S." },
+{ sembol: "SOKM", ad: "Sok Marketler Ticaret A.S." },
+{ sembol: "TABGD", ad: "TAB Gida Sanayi ve Ticaret A.S." },
+{ sembol: "TCELL", ad: "Turkcell Iletisim Hizmetleri A.S." },
+{ sembol: "TKFEN", ad: "Tekfen Holding A.S." },
+{ sembol: "TSKB", ad: "Turkiye Sinai Kalkinma Bankasi A.S." },
+
+{ sembol: "TTKOM", ad: "Turk Telekomunikasyon A.S." },
+{ sembol: "TTRAK", ad: "Turk Traktor ve Ziraat Makineleri A.S." },
+{ sembol: "ULKER", ad: "Ulker Biskuvi Sanayi A.S." },
+{ sembol: "VAKBN", ad: "Turkiye Vakiflar Bankasi T.A.O." },
+{ sembol: "VESBE", ad: "Vestel Beyaz Esya Sanayi ve Ticaret A.S." },
+{ sembol: "VESTL", ad: "Vestel Elektronik Sanayi ve Ticaret A.S." },
+{ sembol: "YATAS", ad: "Yatas Yatak ve Yorgan Sanayi ve Ticaret A.S." },
+{ sembol: "ZOREN", ad: "Zorlu Enerji Elektrik Uretim A.S." },
+{ sembol: "AGESA", ad: "Agesa Hayat ve Emeklilik A.S." },
+{ sembol: "AKSEN", ad: "Aksa Enerji Uretim A.S." },
+
+{ sembol: "ANSGR", ad: "Anadolu Anonim Turk Sigorta Sirketi" },
+{ sembol: "BRSAN", ad: "Borusan Mannesmann Boru Sanayi ve Ticaret A.S." },
+{ sembol: "CIMSA", ad: "Cimsa Cimento Sanayi ve Ticaret A.S." },
+{ sembol: "DEVA", ad: "Deva Holding A.S." },
+{ sembol: "DOAS", ad: "Dogan Otomotiv Servis ve Ticaret A.S." },
+{ sembol: "GWIND", ad: "Galata Wind Enerji A.S." },
+{ sembol: "ISGYO", ad: "Is Gayrimenkul Yatirim Ortakligi A.S." },
+{ sembol: "KMPUR", ad: "Kimteks Poliuretan Sanayi ve Ticaret A.S." },
+{ sembol: "NTHOL", ad: "Net Holding A.S." },
+{ sembol: "OZKGY", ad: "Ozak Gayrimenkul Yatirim Ortakligi A.S." }
+
+        ];
+
+      return new Promise((resolve) => {
+        if (!items.length) {
+          resolve();
+          return;
+        }
+
+        let index = 0;
+        const interval = setInterval(() => {
+          const item = items[index] || {};
+          const kod =
+            item.sembol ||
+            item.hisse ||
+            item.symbol ||
+            item.kod ||
+            "XXXX";
+          const ad =
+            item.ad ||
+            item.isim ||
+            item.name ||
+            item.aciklama ||
+            "Taraniyor...";
+          printLine(kod + " - " + ad, "scan");
+
+          index += 1;
+          if (index >= items.length) {
+            clearInterval(interval);
+            resolve();
+          }
+        }, tickMs);
+      });
+    }
+
+    function startScan() {
+      scanning = true;
+      printLine("Tarama yapiliyor, lutfen bekleyin...", "command");
+      runScanAnimation()
+        .then(() => {
+          return loadScanResults();
+        })
+        .catch((err) => {
+          printLine("Tarama animasyonu hatasi: " + err.message, "error");
+          scanning = false;
+        });
+    }
+
+    async function loadScanResults() {
+      printLine("");
+      try {
+        const response = await fetch("data.json");
+        if (!response.ok) {
+          throw new Error("HTTP " + response.status);
+        }
+        const data = await response.json();
+        const taramaTarihi =
+          data.tarama_tarihi || data.taramaTarihi || data.tarih || "";
+        const items = Array.isArray(data)
+          ? data
+          : Array.isArray(data.hisseler)
+          ? data.hisseler
+          : [];
+
+        if (!items.length) {
+          printLine("Gosterilecek sonuc bulunamadi.", "error");
+        } else {
+          if (taramaTarihi) {
+            printLine("Tarama tarihi: " + taramaTarihi, "command");
+          }
+          printLine("Tarama sonuclari (teknik / hedef / risk / sektor):", "command");
+
+          const rows = items.map((item) => {
+            const hisse = String(item.hisse || item.ad || "").trim() || "-";
+            const teknik = String(item.teknik || item.strateji || "").trim() || "-";
+            const hedef =
+              String(
+                item.hedef_fiyat ||
+                  item.hedefFiyat ||
+                  item.target ||
+                  item.target_price ||
+                  item.targetPrice ||
+                  ""
+              ).trim() || "-";
+            const risk =
+              String(
+                item.risk ||
+                  item.risk_seviyesi ||
+                  item.riskSeviyesi ||
+                  item.riskSkoru ||
+                  item.risk_score ||
+                  ""
+              ).trim() || "-";
+            const sektor =
+              String(
+                item.sektor ||
+                  item["sektör"] ||
+                  item.sector ||
+                  item.sektorAdi ||
+                  item.sektor_adi ||
+                  ""
+              ).trim() || "-";
+
+            return { hisse, teknik, hedef, risk, sektor };
+          });
+
+          let col1Width = "HISSE".length;
+          let col2Width = "TEKNIK".length;
+          let col3Width = "HEDEF FIYAT".length;
+          let col4Width = "RISK".length;
+          let col5Width = "SEKTOR".length;
+
+          rows.forEach((row) => {
+            col1Width = Math.max(col1Width, row.hisse.length);
+            col2Width = Math.max(col2Width, row.teknik.length);
+            col3Width = Math.max(col3Width, row.hedef.length);
+            col4Width = Math.max(col4Width, row.risk.length);
+            col5Width = Math.max(col5Width, row.sektor.length);
+          });
+
+          const pad = (str, len) => (str + " ".repeat(len)).slice(0, len);
+
+          const border =
+            "+" +
+            "-".repeat(col1Width + 2) +
+            "+" +
+            "-".repeat(col2Width + 2) +
+            "+" +
+            "-".repeat(col3Width + 2) +
+            "+" +
+            "-".repeat(col4Width + 2) +
+            "+" +
+            "-".repeat(col5Width + 2) +
+            "+";
+
+          const header =
+            "| " +
+            pad("HISSE", col1Width) +
+            " | " +
+            pad("TEKNIK", col2Width) +
+            " | " +
+            pad("HEDEF FIYAT", col3Width) +
+            " | " +
+            pad("RISK", col4Width) +
+            " | " +
+            pad("SEKTOR", col5Width) +
+            " |";
+
+          printLine(border, "result");
+          printLine(header, "result");
+          printLine(border, "result");
+
+          rows.forEach((row) => {
+            const line =
+              "| " +
+              pad(row.hisse, col1Width) +
+              " | " +
+              pad(row.teknik, col2Width) +
+              " | " +
+              pad(row.hedef, col3Width) +
+              " | " +
+              pad(row.risk, col4Width) +
+              " | " +
+              pad(row.sektor, col5Width) +
+              " |";
+            printLine(line, "result");
+          });
+
+          printLine(border, "result");
+        }
+      } catch (err) {
+        printLine("Veri okunamadi: " + err.message, "error");
+      } finally {
+        scanning = false;
+      }
+    }
+
+    inputEl.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        handleCommand(inputEl.value);
+      }
+    });
+
+    inputEl.addEventListener("input", moveCaret);
+
+    window.addEventListener("click", () => {
+      inputEl.focus();
+      moveCaret();
+    });
+
+    window.addEventListener("load", () => {
+      showAsciiArt();
+      printLine("");
+      printLine("Ubuntu 22.04 LTS · O/Finance-Term secure analysis node (tr-analytics-01).", "command");
+      printLine("UYARI: Bu terminalde yapilan tum islemler loglanir ve izlenir.", "error");
+      printLine("Tarama icin \"s/tarama\" komutunu, genel bilgi icin \"/help\" komutunu kullanin.", "result");
+      printLine("");
+      inputEl.focus();
+      moveCaret();
+    });
+  </script>
+</body>
+</html>
